@@ -126,8 +126,19 @@ Failed responses return:
 }
 ```
 
-### Mock OTP Mode in Development
-When `OTP_PROVIDER=mock` in `.env`, `/api/v1/auth/send-otp` returns `developmentOtp` directly in the API response data for easy automated and manual testing without an SMS gateway.
+### SMS Gateway & OTP Modes
+- **Live SMS Mode (`OTP_PROVIDER=sms`):** Dispatches real SMS OTP via Deus Creation SMS Gateway (`sms.deuscreation.com`) using TRAI/DLT approved template:
+  > `"Dear Customer Your verification code is {otp} Regards Rohi"`
+  *(Sender ID: `ROHIPA`, Template ID: `1707165538475778811`)*.
+- **Mock Mode (`OTP_PROVIDER=mock`):** Skips SMS dispatch; suitable for local offline testing.
+- **Development Convenience:** When `NODE_ENV=development`, `developmentOtp` is included in the response JSON alongside live SMS dispatch so developers can test directly via Postman/cURL without checking a physical phone.
+
+### Google SMS Auto-Fill for Flutter Frontend (Google SMS User Consent API)
+To enable automatic 1-tap OTP auto-fill in Flutter without changing or re-registering DLT templates in India:
+- Use **Google SMS User Consent API** (via `pinput` + `smart_auth`).
+- Requires **Zero Backend & Zero DLT Changes**.
+- When SMS arrives, Google Play Services displays a native system bottom sheet (`Allow [HumaariShaadi] to read code?`). One tap instantly fills the OTP.
+- For complete step-by-step Flutter implementation, see the dedicated guide: [`docs/FLUTTER_SMS_AUTOFILL_INTEGRATION.md`](docs/FLUTTER_SMS_AUTOFILL_INTEGRATION.md).
 
 ---
 
@@ -161,11 +172,11 @@ When `OTP_PROVIDER=mock` in `.env`, `/api/v1/auth/send-otp` returns `development
 }
 ```
 - **Validation:** 10 to 15 digit numeric string.
-- **Response `200 OK`:**
+- **Response `200 OK` (Live SMS):**
 ```json
 {
   "success": true,
-  "message": "OTP generated",
+  "message": "OTP sent to your phone via SMS",
   "data": {
     "phone": "9876543210",
     "expiresInMinutes": 5,
@@ -173,7 +184,7 @@ When `OTP_PROVIDER=mock` in `.env`, `/api/v1/auth/send-otp` returns `development
   }
 }
 ```
-*(Note: `developmentOtp` is included only when `OTP_PROVIDER=mock`)*
+*(Note: `developmentOtp` is included when `NODE_ENV=development` or `OTP_PROVIDER=mock`)*
 
 #### 2. Verify OTP & Login
 - **Endpoint:** `POST /api/v1/auth/verify-otp`

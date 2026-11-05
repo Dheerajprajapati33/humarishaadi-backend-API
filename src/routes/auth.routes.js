@@ -5,6 +5,7 @@ const User = require("../models/User");
 const { signToken, ok } = require("../utils/token");
 const asyncHandler = require("../utils/asyncHandler");
 const { protect } = require("../middleware/auth");
+const { sendOtpSms } = require("../services/sms.service");
 const digits = Number(process.env.OTP_LENGTH || 6);
 router.post(
   "/send-otp",
@@ -26,17 +27,31 @@ router.post(
         Date.now() + Number(process.env.OTP_EXPIRY_MINUTES || 5) * 60000,
       ),
     });
-    // Development only: return OTP when OTP_PROVIDER=mock. Connect an SMS provider for production.
+
+    const provider = (process.env.OTP_PROVIDER || "sms").toLowerCase();
+    let smsSent = false;
+
+    if (provider !== "mock") {
+      const smsResult = await sendOtpSms(phone, code);
+      if (!smsResult.success) {
+        return res.status(502).json({
+          success: false,
+          message: smsResult.error || "Failed to send SMS OTP. Please try again.",
+        });
+      }
+      smsSent = true;
+    }
+
     ok(
       res,
       {
         phone,
         expiresInMinutes: Number(process.env.OTP_EXPIRY_MINUTES || 5),
-        ...(process.env.OTP_PROVIDER === "mock"
+        ...(provider === "mock" || process.env.NODE_ENV === "development"
           ? { developmentOtp: code }
           : {}),
       },
-      "OTP generated",
+      smsSent ? "OTP sent to your phone via SMS" : "OTP generated",
     );
   }),
 );
