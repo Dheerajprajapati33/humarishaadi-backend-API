@@ -34,4 +34,25 @@ router.post(
     ok(res, p, "Onboarding saved");
   }),
 );
+
+const bcrypt = require("bcryptjs");
+const User = require("../models/User");
+const handleOnboardingPassword = asyncHandler(async (req, res) => {
+  const { password } = req.body;
+  if (!password || String(password).trim().length < 4) {
+    return res.status(400).json({
+      success: false,
+      message: "Password must be at least 4 characters long",
+    });
+  }
+  const user = await User.findById(req.user.id);
+  user.password = await bcrypt.hash(String(password).trim(), 10);
+  await user.save();
+  user.password = undefined;
+  ok(res, { user }, "Password set successfully");
+});
+
+router.post("/password", handleOnboardingPassword);
+router.post("/set-password", handleOnboardingPassword);
+
 module.exports = router;

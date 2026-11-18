@@ -1,11 +1,22 @@
 const router = require("express").Router();
+const mongoose = require("mongoose");
 const { protect } = require("../middleware/auth");
 const Profile = require("../models/Profile");
 const { ok } = require("../utils/token");
 const asyncHandler = require("../utils/asyncHandler");
 const { uploadPhoto, uploadDocument } = require("../middleware/upload");
 const { uploadBuffer, deleteFile } = require("../config/cloudinary");
+
 router.use(protect);
+
+router.param("profileId", (req, res, next, id) => {
+  if (!mongoose.isValidObjectId(id)) {
+    return res
+      .status(400)
+      .json({ success: false, message: "Invalid profile ID format" });
+  }
+  next();
+});
 router.get(
   "/me",
   asyncHandler(async (req, res) =>

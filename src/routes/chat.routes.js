@@ -1,11 +1,23 @@
 const router = require("express").Router();
+const mongoose = require("mongoose");
 const { protect } = require("../middleware/auth");
 const Chat = require("../models/Chat");
 const Message = require("../models/Message");
 const { ok } = require("../utils/token");
 const asyncHandler = require("../utils/asyncHandler");
 const { sendNotificationToUser } = require("../services/notification.service");
+
 router.use(protect);
+
+router.param("chatId", (req, res, next, id) => {
+  if (!mongoose.isValidObjectId(id)) {
+    return res
+      .status(400)
+      .json({ success: false, message: "Invalid chat ID format" });
+  }
+  next();
+});
+
 router.post(
   "/",
   asyncHandler(async (req, res) => {
@@ -14,6 +26,10 @@ router.post(
       return res
         .status(400)
         .json({ success: false, message: "userId required" });
+    if (!mongoose.isValidObjectId(userId))
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid userId format" });
     let chat = await Chat.findOne({
       participants: { $all: [req.user.id, userId], $size: 2 },
     });
