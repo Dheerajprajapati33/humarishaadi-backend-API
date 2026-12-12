@@ -172,52 +172,102 @@ router.post(
     ok(res, null, "Password changed successfully");
   }),
 );
+async function issueOtpForPhone(phone) {
+  const code = String(Math.floor(Math.random() * 10 ** digits)).padStart(
+    digits,
+    "0",
+  );
+  await Otp.deleteMany({ phone });
+  await Otp.create({
+    phone,
+    codeHash: await bcrypt.hash(code, 10),
+    expiresAt: new Date(
+      Date.now() + Number(process.env.OTP_EXPIRY_MINUTES || 5) * 60000,
+    ),
+  });
+
+  const provider = (process.env.OTP_PROVIDER || "sms").toLowerCase();
+  let smsSent = false;
+
+  if (provider !== "mock") {
+    const smsResult = await sendOtpSms(phone, code);
+    if (!smsResult.success) {
+      return {
+        sent: false,
+        status: 502,
+        message: smsResult.error || "Failed to send SMS OTP. Please try again.",
+      };
+    }
+    smsSent = true;
+  }
+
+  return {
+    sent: true,
+    data: {
+      phone,
+      expiresInMinutes: Number(process.env.OTP_EXPIRY_MINUTES || 5),
+      ...(provider === "mock" || process.env.NODE_ENV === "development"
+        ? { developmentOtp: code }
+        : {}),
+    },
+    message: smsSent ? "OTP sent to your phone via SMS" : "OTP generated",
+  };
+}
+
 router.post(
-  "/send-otp",
+  "/forgot-password",
   asyncHandler(async (req, res) => {
-    const { phone } = req.body;
-    if (!/^[0-9]{10,15}$/.test(String(phone || "")))
+    const phone = String(req.body?.phone || "").trim();
+    if (!/^[0-9]{10,15}$/.test(phone)) {
       return res
         .status(400)
         .json({ success: false, message: "Valid phone number required" });
-    const code = String(Math.floor(Math.random() * 10 ** digits)).padStart(
-      digits,
-      "0",
-    );
-    await Otp.deleteMany({ phone });
-    await Otp.create({
-      phone,
-      codeHash: await bcrypt.hash(code, 10),
-      expiresAt: new Date(
-        Date.now() + Number(process.env.OTP_EXPIRY_MINUTES || 5) * 60000,
-      ),
-    });
-
-    const provider = (process.env.OTP_PROVIDER || "sms").toLowerCase();
-    let smsSent = false;
-
-    if (provider !== "mock") {
-      const smsResult = await sendOtpSms(phone, code);
-      if (!smsResult.success) {
-        return res.status(502).json({
-          success: false,
-          message: smsResult.error || "Failed to send SMS OTP. Please try again.",
-        });
-      }
-      smsSent = true;
     }
 
-    ok(
-      res,
-      {
-        phone,
-        expiresInMinutes: Number(process.env.OTP_EXPIRY_MINUTES || 5),
-        ...(provider === "mock" || process.env.NODE_ENV === "development"
-          ? { developmentOtp: code }
-          : {}),
-      },
-      smsSent ? "OTP sent to your phone via SMS" : "OTP generated",
-    );
+    const user = await User.findOne({ phone });
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found with this phone number",
+      });
+    }
+    if (user.status === "blocked") {
+      return res
+        .status(403)
+        .json({ success: false, message: "Account has been blocked" });
+    }
+    if (user.status === "deleted") {
+      return res
+        .status(401)
+        .json({ success: false, message: "Account unavailable" });
+    }
+
+    const result = await issueOtpForPhone(phone);
+    if (!result.sent) {
+      return res
+        .status(result.status)
+        .json({ success: false, message: result.message });
+    }
+    ok(res, result.data, result.message);
+  }),
+);
+
+router.post(
+  "/send-otp",
+  asyncHandler(async (req, res) => {
+    const phone = String(req.body?.phone || "").trim();
+    if (!/^[0-9]{10,15}$/.test(phone))
+      return res
+        .status(400)
+        .json({ success: false, message: "Valid phone number required" });
+
+    const result = await issueOtpForPhone(phone);
+    if (!result.sent) {
+      return res
+        .status(result.status)
+        .json({ success: false, message: result.message });
+    }
+    ok(res, result.data, result.message);
   }),
 );
 router.post(
