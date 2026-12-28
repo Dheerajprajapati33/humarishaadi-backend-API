@@ -1,5 +1,6 @@
 const { initializeApp, cert, getApps } = require("firebase-admin/app");
 const { getMessaging } = require("firebase-admin/messaging");
+const { getAuth } = require("firebase-admin/auth");
 const path = require("path");
 const fs = require("fs");
 
@@ -16,9 +17,15 @@ function initFirebase() {
   const possiblePaths = [
     process.env.FIREBASE_SERVICE_ACCOUNT_PATH,
     path.join(process.cwd(), "humarishaadi.json"),
-    path.join(process.cwd(), "humarishaadi-1488e-firebase-adminsdk-fbsvc-511144d2f9.json"),
+    path.join(
+      process.cwd(),
+      "humarishaadi-1488e-firebase-adminsdk-fbsvc-511144d2f9.json",
+    ),
     path.join(__dirname, "../../humarishaadi.json"),
-    path.join(__dirname, "../../humarishaadi-1488e-firebase-adminsdk-fbsvc-511144d2f9.json"),
+    path.join(
+      __dirname,
+      "../../humarishaadi-1488e-firebase-adminsdk-fbsvc-511144d2f9.json",
+    ),
   ].filter(Boolean);
 
   let serviceAccount = null;
@@ -32,7 +39,10 @@ function initFirebase() {
         resolvedPath = fullPath;
         break;
       } catch (err) {
-        console.error(`[Firebase] Error reading JSON at ${fullPath}:`, err.message);
+        console.error(
+          `[Firebase] Error reading JSON at ${fullPath}:`,
+          err.message,
+        );
       }
     }
   }
@@ -44,7 +54,9 @@ function initFirebase() {
         projectId: process.env.FIREBASE_PROJECT_ID || serviceAccount.project_id,
       });
       messagingInstance = getMessaging(firebaseApp);
-      console.log(`[Firebase] Admin SDK initialized successfully with file: ${path.basename(resolvedPath)}`);
+      console.log(
+        `[Firebase] Admin SDK initialized successfully with file: ${path.basename(resolvedPath)}`,
+      );
     } catch (err) {
       console.error("[Firebase] Admin SDK initialization failed:", err.message);
     }
@@ -64,4 +76,5 @@ module.exports = {
   messaging,
   isFirebaseReady: () => getApps().length > 0 && !!messagingInstance,
   getMessagingInstance: () => messagingInstance,
+  getAuthInstance: () => (getApps().length > 0 ? getAuth(getApps()[0]) : null),
 };

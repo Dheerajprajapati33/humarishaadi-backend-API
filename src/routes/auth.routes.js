@@ -5,6 +5,7 @@ const User = require("../models/User");
 const { signToken, ok } = require("../utils/token");
 const asyncHandler = require("../utils/asyncHandler");
 const { protect } = require("../middleware/auth");
+const { getAuthInstance } = require("../config/firebase");
 
 // Set or Create Password Handler (supports Bearer token in headers OR phone in body)
 const setPasswordHandler = asyncHandler(async (req, res) => {
@@ -101,7 +102,8 @@ const loginHandler = asyncHandler(async (req, res) => {
   if (!user.password) {
     return res.status(400).json({
       success: false,
-      message: "Password not set for this account. Please set a password first.",
+      message:
+        "Password not set for this account. Please set a password first.",
     });
   }
 
@@ -169,6 +171,78 @@ router.post(
     ok(res, null, "Password changed successfully");
   }),
 );
+const normalizeFirebasePhone = (rawPhone) => {
+  const digits = String(rawPhone || "").replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return digits.slice(2);
+  }
+  return digits;
+};
+
+const firebaseLoginHandler = asyncHandler(async (req, res) => {
+  const idToken = String(req.body?.idToken || req.body?.token || "").trim();
+  if (!idToken) {
+    return res.status(400).json({
+      success: false,
+      message: "Firebase idToken is required",
+    });
+  }
+
+  const firebaseAuth = getAuthInstance();
+  if (!firebaseAuth) {
+    return res.status(503).json({
+      success: false,
+      message: "Firebase authentication is not configured on server",
+    });
+  }
+
+  let decodedToken;
+  try {
+    decodedToken = await firebaseAuth.verifyIdToken(idToken);
+  } catch {
+    return res.status(401).json({
+      success: false,
+      message: "Invalid or expired Firebase token",
+    });
+  }
+
+  const rawPhone = decodedToken?.phone_number;
+  if (!rawPhone) {
+    return res.status(400).json({
+      success: false,
+      message: "Phone number not found in Firebase token",
+    });
+  }
+
+  const normalizedPhone = normalizeFirebasePhone(rawPhone);
+  const digitsOnly = String(rawPhone).replace(/\D/g, "");
+  const candidates = [...new Set([normalizedPhone, digitsOnly, rawPhone].filter(Boolean))];
+
+  let user = await User.findOne({ phone: { $in: candidates } });
+  if (!user) {
+    user = await User.create({ phone: normalizedPhone });
+  }
+
+  if (user.status === "blocked") {
+    return res.status(403).json({
+      success: false,
+      message: "Account has been blocked",
+    });
+  }
+  if (user.status === "deleted") {
+    return res.status(401).json({
+      success: false,
+      message: "Account unavailable",
+    });
+  }
+
+  const token = signToken(user.id);
+  ok(res, { token, user }, "Login successful");
+});
+
+router.post("/firebase-login", firebaseLoginHandler);
+router.post("/firebase-verify", firebaseLoginHandler);
+
 router.post("/logout", protect, (req, res) =>
   ok(res, null, "Logged out. Remove the JWT on client."),
 );
