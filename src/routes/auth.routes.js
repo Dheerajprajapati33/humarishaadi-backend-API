@@ -120,6 +120,80 @@ const loginHandler = asyncHandler(async (req, res) => {
   ok(res, { token, user }, "Login successful");
 });
 
+// Register / Phone Session Route (for client-side OTP verified registration)
+const registerHandler = asyncHandler(async (req, res) => {
+  const clientSecret = process.env.APP_CLIENT_SECRET;
+  if (clientSecret && req.headers["x-app-key"] !== clientSecret) {
+    return res.status(403).json({
+      success: false,
+      message: "Unauthorized client application",
+    });
+  }
+
+  const rawPhone = String(req.body?.phone || "").trim();
+  const digits = rawPhone.replace(/\D/g, "");
+  const phone =
+    digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
+
+  if (!/^[0-9]{10,15}$/.test(phone)) {
+    return res.status(400).json({
+      success: false,
+      message: "Valid phone number required",
+    });
+  }
+
+  const { password } = req.body || {};
+  if (password !== undefined && String(password).trim().length < 4) {
+    return res.status(400).json({
+      success: false,
+      message: "Password must be at least 4 characters long",
+    });
+  }
+
+  const candidates = [...new Set([phone, digits, rawPhone].filter(Boolean))];
+  let user = await User.findOne({ phone: { $in: candidates } }).select(
+    "+password",
+  );
+
+  if (user) {
+    if (user.status === "blocked") {
+      return res.status(403).json({
+        success: false,
+        message: "Account has been blocked",
+      });
+    }
+    if (user.status === "deleted") {
+      return res.status(401).json({
+        success: false,
+        message: "Account unavailable",
+      });
+    }
+    if (user.password) {
+      return res.status(409).json({
+        success: false,
+        message:
+          "Account already registered with this phone number. Please login with your password.",
+      });
+    }
+  } else {
+    user = new User({ phone });
+  }
+
+  if (password !== undefined) {
+    user.password = await bcrypt.hash(String(password).trim(), 10);
+  }
+  await user.save();
+
+  const token = signToken(user.id);
+  user.password = undefined;
+
+  ok(res, { token, user }, "Registration successful", 201);
+});
+
+router.post("/register", registerHandler);
+router.post("/signup", registerHandler);
+router.post("/phone-register", registerHandler);
+
 // Password Login Routes
 router.post("/login", loginHandler);
 router.post("/login-password", loginHandler);
