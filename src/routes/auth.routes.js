@@ -283,11 +283,78 @@ router.post(
       });
     }
 
+    const resetToken = jwt.sign(
+      { id: user.id, purpose: "password_reset" },
+      process.env.JWT_SECRET,
+      { expiresIn: "10m" },
+    );
+
     ok(
       res,
-      { phone: user.phone, registered: true },
+      { phone: user.phone, registered: true, resetToken },
       "Account verified for password reset",
     );
+  }),
+);
+
+router.post(
+  "/reset-password",
+  asyncHandler(async (req, res) => {
+    const authHeader = String(req.headers.authorization || "");
+    const bearerToken = authHeader.replace(/^Bearer\s+/i, "").trim();
+    const resetToken = String(
+      req.body?.resetToken || req.body?.token || bearerToken || "",
+    ).trim();
+
+    if (!resetToken) {
+      return res.status(401).json({
+        success: false,
+        message: "Reset token is required",
+      });
+    }
+
+    const rawPassword = req.body?.newPassword ?? req.body?.password;
+    if (!rawPassword || String(rawPassword).trim().length < 4) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 4 characters long",
+      });
+    }
+
+    let payload;
+    try {
+      payload = jwt.verify(resetToken, process.env.JWT_SECRET);
+    } catch {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid or expired reset token",
+      });
+    }
+
+    if (payload?.purpose !== "password_reset" || !payload?.id) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid reset token",
+      });
+    }
+
+    const user = await User.findById(payload.id);
+    if (!user || user.status === "deleted") {
+      return res.status(401).json({
+        success: false,
+        message: "Account unavailable",
+      });
+    }
+    if (user.status === "blocked") {
+      return res.status(403).json({
+        success: false,
+        message: "Account has been blocked",
+      });
+    }
+
+    user.password = await bcrypt.hash(String(rawPassword).trim(), 10);
+    await user.save();
+    ok(res, null, "Password reset successfully");
   }),
 );
 const normalizeFirebasePhone = (rawPhone) => {
