@@ -245,6 +245,51 @@ router.post(
     ok(res, null, "Password changed successfully");
   }),
 );
+
+// Forgot Password Account Check (frontend handles OTP)
+router.post(
+  "/forgot-password",
+  asyncHandler(async (req, res) => {
+    const rawPhone = String(req.body?.phone || "").trim();
+    const digits = rawPhone.replace(/\D/g, "");
+    const phone =
+      digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
+
+    if (!/^[0-9]{10,15}$/.test(phone)) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid phone number required",
+      });
+    }
+
+    const candidates = [...new Set([phone, digits, rawPhone].filter(Boolean))];
+    const user = await User.findOne({ phone: { $in: candidates } });
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found with this phone number",
+      });
+    }
+    if (user.status === "blocked") {
+      return res.status(403).json({
+        success: false,
+        message: "Account has been blocked",
+      });
+    }
+    if (user.status === "deleted") {
+      return res.status(401).json({
+        success: false,
+        message: "Account unavailable",
+      });
+    }
+
+    ok(
+      res,
+      { phone: user.phone, registered: true },
+      "Account verified for password reset",
+    );
+  }),
+);
 const normalizeFirebasePhone = (rawPhone) => {
   const digits = String(rawPhone || "").replace(/\D/g, "");
   if (digits.length === 12 && digits.startsWith("91")) {
